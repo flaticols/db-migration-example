@@ -1,0 +1,17 @@
+# Build artifacts
+/migrate
+/cmd/migrate/migrate
+
+# Go
+*.test
+*.out
+coverage.txt
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Local env
+.env
+.env.local
