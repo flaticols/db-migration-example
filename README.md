@@ -104,7 +104,59 @@ can:
 
 > [!TIP]
 > Use timestamps, not sequence numbers. Two PRs both picking `000004_*` is
-> the textbook merge-conflict scenario; `YYYYMMDDHHMMSS` makes it impossible.
+> the textbook merge-conflict scenario; `YYYYMMDDHHMMSS` makes it
+> impossible.
+
+#### Alternative: sequence numbers + a manifest file
+
+If sequential numbers (`000001`, `000002`, ...) are preferred for
+readability or auditability, a manifest file can recreate the
+collision-detection property that timestamps give for free. The trick is to
+include a *head pointer* line that every PR has to bump — git's 3-way merge
+won't silently auto-resolve two PRs setting it to the same value with
+different filenames above.
+
+```text
+# migrations/MANIFEST
+000001_create_users
+000002_add_email_unique
+000003_create_orders
+000004_add_orders_status
+000005_noop_neutralized
+HEAD: 000005
+```
+
+Two PRs that both add `000006_*` will both write `HEAD: 000006` referring to
+different files. The second PR to merge gets a conflict on the `HEAD:` line
+and on the appended filename — git stops and asks a human.
+
+Tradeoffs vs timestamps:
+
+|                              | Timestamps               | Manifest + sequence numbers           |
+|------------------------------|--------------------------|---------------------------------------|
+| Filename length              | Long (`20260101000004_…`)| Short (`000004_…`)                    |
+| Merge-conflict on collision  | Inherent                 | Only if `HEAD:` line is enforced      |
+| Extra file to maintain       | None                     | Yes — easy to forget to update        |
+| CI guard required            | No                       | Yes — see below                       |
+| Visible audit log of order   | Implicit (filename sort) | Explicit (manifest file)              |
+
+If the manifest pattern is chosen, a CI step is mandatory:
+
+```sh
+# Reject PRs where the manifest is out of sync with the filesystem.
+diff <(ls migrations/*.sql | xargs -n1 basename | sed 's/\.sql$//' | sort) \
+     <(grep -v '^HEAD:\|^#\|^$' migrations/MANIFEST | sort)
+
+# Reject PRs where HEAD doesn't match the highest entry.
+[ "$(grep -v '^HEAD:\|^#\|^$' migrations/MANIFEST | sort | tail -1)" \
+  = "$(awk -F': ' '/^HEAD:/{print $2}' migrations/MANIFEST)" ]
+```
+
+Without the CI guard the manifest drifts within a release or two and the
+collision-detection property is lost. This repo uses timestamps for the
+zero-maintenance default; pick the manifest pattern if the team has a
+strong preference for sequential numbering and is willing to own the CI
+infrastructure.
 
 ### Same migration, two formats
 
